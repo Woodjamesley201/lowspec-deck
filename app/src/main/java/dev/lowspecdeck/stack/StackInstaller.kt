@@ -83,6 +83,7 @@ class StackInstaller(
 
         if (!prefixReady()) {
             onStatus("Creating the Wine prefix (this can take several minutes on a phone)")
+            File(dirs.userData, "prefixes/steam").deleteRecursively() // discard any partial prefix from a failed run
             File(dirs.userData, "prefixes").mkdirs()
             val env = wineEnv() + stack.locationEnv() + mapOf("WINEPREFIX" to stack.winePrefixGuest, "WINEDLLOVERRIDES" to "mscoree,mshtml=")
             val cmd = stack.build(stack.wineArgv(listOf("wineboot", "--init")), env, options())

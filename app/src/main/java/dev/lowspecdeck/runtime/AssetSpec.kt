@@ -109,13 +109,13 @@ object StackAssets {
         requiredPaths = listOf("usr/lib/box64-x86_64-linux-gnu"),
     )
 
-    /** Wine 11.23 WoW64 build (64-bit host binaries, runs 32-bit Windows programs without a 32-bit Linux userspace), by Kron4ek. */
+    /** Wine 10.12 staging WoW64 build (the version the Termux xow64 project ships with Box64; Wine 11.23 aborted in ntdll on an SM-X110) (64-bit host binaries, runs 32-bit Windows programs without a 32-bit Linux userspace), by Kron4ek. */
     val WINE = AssetSpec(
         id = "wine",
-        version = "11.23-amd64-wow64",
-        url = "https://github.com/Kron4ek/Wine-Builds/releases/download/11.23/wine-11.23-amd64-wow64.tar.xz",
-        sha256 = "9f5cda8a0f5f8ca0e08337fd133952ae49f0eddf9f63a6879ccec47cdfcc294d",
-        archiveBytes = 98_499_932,
+        version = "10.12-staging-amd64-wow64",
+        url = "https://github.com/Kron4ek/Wine-Builds/releases/download/10.12/wine-10.12-staging-amd64-wow64.tar.xz",
+        sha256 = "5fa7317032846da79add307dd7364e9aee6a127ada26ed379fa8b342d6c19f95",
+        archiveBytes = 71_573_384,
         extractedBytesEstimate = 700L * 1024 * 1024,
         archiveKind = ArchiveKind.TAR_XZ,
         stripComponents = 1,

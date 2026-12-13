@@ -22,12 +22,12 @@ class StackTest {
     @Test fun stackAssetsAreWellFormed() {
         // Constructing the objects validates id and SHA-256 format; also pin the expected hashes of upstream-verified files.
         assertEquals(5, StackAssets.ALL.size)
-        assertEquals("9f5cda8a0f5f8ca0e08337fd133952ae49f0eddf9f63a6879ccec47cdfcc294d", StackAssets.WINE.sha256)
+        assertEquals("5fa7317032846da79add307dd7364e9aee6a127ada26ed379fa8b342d6c19f95", StackAssets.WINE.sha256)
         assertEquals(ArchiveKind.TAR_XZ, StackAssets.WINE.archiveKind)
         assertEquals(ArchiveKind.ZIP, StackAssets.STEAMCMD.archiveKind)
         assertTrue(StackAssets.ALL.all { it.url.startsWith("https://") })
         assertEquals("steamsetup-2024-05-20-SteamSetup.exe", StackAssets.STEAM_SETUP.archiveFileName)
-        assertEquals("wine-11.23-amd64-wow64.tar.xz", StackAssets.WINE.archiveFileName)
+        assertEquals("wine-10.12-staging-amd64-wow64.tar.xz", StackAssets.WINE.archiveFileName)
     }
 
     @Test fun bindsOnlyIncludeInstalledComponents() {

@@ -62,7 +62,7 @@ fun SteamScreen(controller: StackController) {
         when (s.phase) {
             StackPhase.NEEDS_RUNTIME -> Text("Install the Linux runtime on the Runtime tab first.")
             StackPhase.NOT_INSTALLED, StackPhase.FAILED -> {
-                Text("Installs Box64, Wine 11.23 (WoW64), Steam downloads, X server packages and a Wine prefix: roughly 400 MB of downloads and 2 GB or more of storage.")
+                Text("Installs Box64, Wine 10.12 (WoW64), Steam downloads, X server packages and a Wine prefix: roughly 400 MB of downloads and 2 GB or more of storage.")
                 s.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 Button(onClick = controller::installStack) { Text(if (s.phase == StackPhase.FAILED) "Retry install" else "Install Windows stack") }
             }

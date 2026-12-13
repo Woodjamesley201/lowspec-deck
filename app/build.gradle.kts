@@ -20,8 +20,8 @@ android {
         // GitHub Releases / F-Droid. See README "Why targetSdk 28".
         targetSdk = 28
 
-        versionCode = 4
-        versionName = "0.3.1-steam-slice"
+        versionCode = 5
+        versionName = "0.3.2-steam-slice"
 
         // Box64, FEX-Emu and Wine builds for Android only target 64-bit ARM.
         ndk { abiFilters += "arm64-v8a" }

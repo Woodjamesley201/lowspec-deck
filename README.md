@@ -76,7 +76,7 @@ Limitations:
 ## Steam vertical slice (v0.3.0, experimental, untested on hardware)
 
 What the code does:
-- Installs Box64 (own CI build), x86 libs, Ubuntu packages via apt inside PRoot, Wine 11.23 WoW64 (Kron4ek build) and SteamCMD for Windows, each downloaded with SHA-256 verification before use.
+- Installs Box64 (own CI build), x86 libs, Ubuntu packages via apt inside PRoot, Wine 10.12 staging WoW64 (Kron4ek build) and SteamCMD for Windows, each downloaded with SHA-256 verification before use.
 - Sign in through SteamCMD running under Wine. The password is sent once over stdin and never stored or logged. Steam Guard and two-factor codes can be entered in the app. Prompt detection is heuristic; a raw console and free-text command box are always available.
 - Install a game by App ID, then launch it with Wine on an Xvfb display shown in the app with touch and keyboard input through xdotool.
 - Optional full Steam client: runs the official SteamSetup.exe under Wine with user-editable CEF flags (community-reported, not guaranteed).
