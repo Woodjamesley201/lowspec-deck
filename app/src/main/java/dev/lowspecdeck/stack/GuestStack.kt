@@ -44,6 +44,9 @@ class GuestStack(private val dirs: RuntimeDirs, private val builder: ProotComman
     fun locationEnv(): Map<String, String> = linkedMapOf(
         "BOX64_LD_LIBRARY_PATH" to "/opt/wine/lib/wine/x86_64-unix:/opt/wine/lib:/usr/lib/box64-x86_64-linux-gnu",
         "BOX64_PATH" to "/opt/wine/bin",
+        // Wine WoW64 is a 64-bit process; Box64's default 32-bit-address mmap placement (MMAP32=1) made
+        // Wine's ntdll abort with a granularity assertion on a real device (SM-X110). Experimental fix.
+        "BOX64_MMAP32" to "0",
     )
 
     fun wineArgv(wineArgs: List<String>): List<String> = listOf("/usr/local/bin/box64", "/opt/wine/bin/wine") + wineArgs
