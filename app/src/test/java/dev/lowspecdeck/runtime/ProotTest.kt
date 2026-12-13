@@ -79,6 +79,7 @@ class ProotTest {
         val m = ProotProcessManager(scope, File(tmp.root, "logs"))
         val s = m.start(sh("echo one; echo two 1>&2; exit 3"), "t")
         assertEquals(3, s.awaitExit())
+        repeat(100) { if (s.output.replayCache.size < 2) kotlinx.coroutines.delay(20) } // reader may lag the exit by a few ms
         assertEquals(listOf("one", "two"), s.output.replayCache.sorted().let { it })
         assertTrue(File(tmp.root, "logs/t-1.log").readText().contains("one"))
         assertTrue(m.sessions.isEmpty())
@@ -88,6 +89,7 @@ class ProotTest {
         val m = ProotProcessManager(scope, null)
         val s = m.start(sh("echo \"X=\$X HOME=\${HOME-unset}\"", mapOf("X" to "1", "PATH" to "/usr/bin:/bin")), "e")
         s.awaitExit()
+        repeat(100) { if (s.output.replayCache.isEmpty()) kotlinx.coroutines.delay(20) }
         assertEquals("X=1 HOME=unset", s.output.replayCache.single())
     }
 
