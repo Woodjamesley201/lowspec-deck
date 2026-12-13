@@ -233,7 +233,18 @@ class StackController(private val runtime: RuntimeController) {
 
     // ------------------------------------------------------------------ full Steam client
 
-    private fun steamExe() = File(dirs.userData, "prefixes/steam/drive_c/Program Files (x86)/Steam/steam.exe")
+    private fun steamExe(): File {
+        val std = File(dirs.userData, "prefixes/steam/drive_c/Program Files (x86)/Steam/steam.exe")
+        if (std.isFile) return std
+        // The installer may have used another location; look a few levels down before giving up.
+        val root = File(dirs.userData, "prefixes/steam/drive_c")
+        return runCatching { root.walkTopDown().maxDepth(4).firstOrNull { it.isFile && it.name.equals("steam.exe", true) } }.getOrNull() ?: std
+    }
+
+    private fun steamGuestPath(): String {
+        val rel = steamExe().relativeToOrNull(File(dirs.userData, "prefixes/steam/drive_c"))?.path ?: "Program Files (x86)/Steam/steam.exe"
+        return "C:\\" + rel.replace('/', '\\')
+    }
 
     fun setSteamClientArgs(v: String) = _state.update { it.copy(steamClientArgs = v) }
 
@@ -257,17 +268,18 @@ class StackController(private val runtime: RuntimeController) {
                 if (!display.isRunning) display.start()
                 val env = wineEnvironment() + stack.locationEnv() + mapOf("DISPLAY" to ":0", "WINEDLLOVERRIDES" to "mscoree,mshtml=")
                 if (!steamExe().isFile) {
+                    val setupEnv = env + mapOf("WINEDEBUG" to "err+all,fixme-all")
                     _state.update { it.copy(activity = "Installing the Steam client (silent installer)...") }
                     // NSIS silent switch /S. Install location is the installer's default inside the Wine prefix.
                     val r = runtime.processes.runToCompletion(
-                        stack.build(stack.wineArgv(listOf("/opt/installers/SteamSetup.exe", "/S")), env, runtime.prootOptions()),
-                        "steamsetup", timeoutMs = 15 * 60_000L,
+                        stack.build(stack.wineArgv(listOf("/opt/installers/SteamSetup.exe", "/S")), setupEnv, runtime.prootOptions()),
+                        "steamsetup", timeoutMs = 15 * 60_000L, onLine = { addLog("[setup] $it") },
                     )
-                    if (!steamExe().isFile) return@launch fail("Steam installer did not produce steam.exe (exit ${r.exitCode}): ${r.tail.takeLast(3).joinToString(" | ")}")
+                    if (!steamExe().isFile) return@launch fail("Steam installer did not produce steam.exe (exit ${r.exitCode}). Last output: ${r.tail.filter { it.isNotBlank() }.takeLast(6).joinToString(" | ").ifEmpty { "(none)" }}")
                 }
                 _state.update { it.copy(activity = "Starting the Steam client...") }
                 val args = SteamLibrary.splitArgs(_state.value.steamClientArgs)
-                val cmd = stack.build(stack.wineArgv(listOf("C:\\Program Files (x86)\\Steam\\steam.exe") + args), env, runtime.prootOptions())
+                val cmd = stack.build(stack.wineArgv(listOf(steamGuestPath()) + args), env, runtime.prootOptions())
                 gameSessions += track(runtime.processes.start(cmd, "steam-client"), "steam")
                 _state.update { it.copy(activity = null) }
                 refresh()
