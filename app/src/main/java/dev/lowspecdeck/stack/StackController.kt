@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
+import dev.lowspecdeck.steam.SteamCmdProtocol
 
 enum class StackPhase { NEEDS_RUNTIME, NOT_INSTALLED, INSTALLING, READY, FAILED }
 
@@ -86,6 +87,15 @@ class StackController(private val runtime: RuntimeController) {
         runtime.guestXz = GuestTarXzExtractor(dirs, runtime.processes, runtime.commands) { runtime.prootOptions() }
         scope.launch {
             runtime.state.collect { refresh() }
+        }
+        scope.launch {
+            // Remember only the account name after a confirmed sign-in.
+            steamCmd.ui.collect { ui ->
+                val u = ui.user
+                if (ui.status == dev.lowspecdeck.steam.SteamCmdStatus.LOGGED_IN && u != null && savedUser() != u) {
+                    runCatching { accountFile.parentFile?.mkdirs(); accountFile.writeText(u) }
+                }
+            }
         }
     }
 
@@ -159,6 +169,26 @@ class StackController(private val runtime: RuntimeController) {
     fun stopDisplay() = scope.launch { display.stop(); refresh() }
 
     fun startSteamCmd() = steamCmd.start()
+
+    private val accountFile get() = File(dirs.userData, "steam-account.txt")
+
+    /** The account name (never the password) of the last successful sign-in, so the next sign-in can be one tap. */
+    fun savedUser(): String? = runCatching { accountFile.takeIf { it.isFile }?.readText()?.trim() }.getOrNull()
+        ?.takeIf { SteamCmdProtocol.validUser(it) }
+
+    fun forgetUser() { runCatching { accountFile.delete() } }
+
+    /**
+     * One-step sign-in: starts SteamCMD if needed, waits for its prompt, then logs in. With a null password SteamCMD
+     * uses its own cached login token, which exists only after one earlier successful sign-in on this device.
+     */
+    fun signIn(user: String, password: String?) {
+        scope.launch {
+            if (!steamCmd.isRunning) steamCmd.start()
+            if (!steamCmd.awaitReady(10 * 60_000L)) return@launch
+            steamCmd.login(user, password)
+        }
+    }
 
     fun installGame(appId: String) { steamCmd.installApp(appId, stack.gamesGuest) }
 

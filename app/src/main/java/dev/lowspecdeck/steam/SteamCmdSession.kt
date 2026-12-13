@@ -8,6 +8,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -82,6 +83,14 @@ class SteamCmdSession(
         synchronized(sendLock) { sinceLastSend.setLength(0) }
         _ui.update { it.copy(console = (it.console + "> $display").takeLast(CONSOLE_LINES)) }
         return s.writeLine(line)
+    }
+
+    /** Suspends until SteamCMD shows its prompt (or is already signed in). False on timeout or if it stopped. */
+    suspend fun awaitReady(timeoutMs: Long): Boolean {
+        val r = kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
+            ui.first { it.status == SteamCmdStatus.STOPPED && !isRunning || it.status == SteamCmdStatus.READY || it.status == SteamCmdStatus.LOGGED_IN || it.status == SteamCmdStatus.LOGIN_FAILED || it.status == SteamCmdStatus.NEEDS_GUARD_CODE }
+        }
+        return r != null && r.status != SteamCmdStatus.STOPPED
     }
 
     fun login(user: String, password: String?) {

@@ -94,41 +94,69 @@ private fun ReadyContent(controller: StackController, onShowDisplay: () -> Unit,
     var raw by remember { mutableStateOf("") }
     var pickFor by remember { mutableStateOf<InstalledGame?>(null) }
 
-    Text("Sign in to Steam (SteamCMD)", style = MaterialTheme.typography.titleSmall)
+    val signedIn = cmd.status == SteamCmdStatus.LOGGED_IN || cmd.status == SteamCmdStatus.BUSY
+    val working = cmd.status == SteamCmdStatus.STARTING || cmd.status == SteamCmdStatus.LOGGING_IN
+    var showConsole by remember { mutableStateOf(false) }
+    val saved = remember { controller.savedUser() }
+    var useOther by remember { mutableStateOf(saved == null) }
+    if (user.isEmpty() && saved != null && useOther) user = saved
+
+    Text("Sign in to Steam", style = MaterialTheme.typography.titleSmall)
+    if (signedIn) {
+        Text("Signed in as ${cmd.user}", color = MaterialTheme.colorScheme.primary)
+        OutlinedButton(onClick = { scope.launch { controller.steamCmd.stop() } }) { Text("Sign out") }
+    } else {
+        if (saved != null && !useOther) {
+            Button(enabled = !working, modifier = Modifier.fillMaxWidth(), onClick = { controller.signIn(saved, null) }) { Text("Continue as $saved") }
+            TextButton(onClick = { useOther = true }) { Text("Use a different account or password") }
+        } else {
+            OutlinedTextField(user, { user = it.trim() }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Steam account name") })
+            OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Password") },
+                visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+            Button(enabled = !working && SteamCmdProtocol.validUser(user) && SteamCmdProtocol.validPassword(password), modifier = Modifier.fillMaxWidth(), onClick = {
+                controller.signIn(user, password); password = ""
+            }) { Text("Sign in") }
+            if (saved != null) TextButton(onClick = { useOther = false }) { Text("Back to $saved") }
+        }
+        if (working) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            Text(if (cmd.status == SteamCmdStatus.STARTING) "Starting SteamCMD. The first start downloads Valve's updates and can take several minutes." else "Signing in...", style = MaterialTheme.typography.bodySmall)
+        }
+        if (cmd.status == SteamCmdStatus.NEEDS_MOBILE_CONFIRM) Text("Approve the sign-in in the Steam mobile app, or enter the code from it below.")
+        if (cmd.status == SteamCmdStatus.LOGIN_FAILED) Text("Sign-in did not succeed. Check the name and password, then see Details.", color = MaterialTheme.colorScheme.error)
+        Text("Your password goes only to Valve's steamcmd.exe. This app never stores it; only the account name is remembered.", style = MaterialTheme.typography.bodySmall)
+    }
+    if (cmd.status == SteamCmdStatus.NEEDS_GUARD_CODE) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Steam Guard code") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Enter the code from your Steam mobile app or email.")
+                    OutlinedTextField(guard, { guard = it.trim().uppercase().take(10) }, singleLine = true, label = { Text("Code") })
+                }
+            },
+            confirmButton = { TextButton(enabled = SteamCmdProtocol.validGuardCode(guard), onClick = { controller.steamCmd.submitGuardCode(guard); guard = "" }) { Text("Submit") } },
+            dismissButton = { TextButton(onClick = { scope.launch { controller.steamCmd.stop() } }) { Text("Cancel") } },
+        )
+    }
+
+    Text("Prefer a QR code?", style = MaterialTheme.typography.titleSmall)
     Text(
-        "Uses Valve's own steamcmd.exe. Your password goes only to SteamCMD, is not stored by this app, and is not shown in the console. " +
-            "SteamCMD keeps its own login token so later sign-ins may not need the password.",
+        "SteamCMD has no QR sign-in, and a QR sign-in done by this app could not be used by SteamCMD to download games. " +
+            "The official Steam client does show a QR code on its own sign-in window: start it below, then scan the code on the display with the Steam mobile app. " +
+            "It is heavy on 4 to 6 GB devices and may not start.",
         style = MaterialTheme.typography.bodySmall,
     )
-    Text("Status: ${cmd.status.name.lowercase().replace('_', ' ')}")
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (cmd.status == SteamCmdStatus.STOPPED) Button(onClick = controller::startSteamCmd) { Text("Start SteamCMD") }
-        else OutlinedButton(onClick = { scope.launch { controller.steamCmd.stop() } }) { Text("Stop SteamCMD") }
-    }
-    OutlinedTextField(user, { user = it.trim() }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Steam account name") })
-    OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Password") },
-        visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
-    val canLogin = controller.steamCmd.isRunning && SteamCmdProtocol.validUser(user)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(enabled = canLogin && SteamCmdProtocol.validPassword(password), onClick = {
-            controller.steamCmd.login(user, password); password = ""
-        }) { Text("Sign in") }
-        OutlinedButton(enabled = canLogin, onClick = { controller.steamCmd.login(user, null) }) { Text("Use saved login") }
-    }
-    if (cmd.status == SteamCmdStatus.NEEDS_GUARD_CODE || cmd.status == SteamCmdStatus.NEEDS_MOBILE_CONFIRM) {
-        Text(if (cmd.status == SteamCmdStatus.NEEDS_MOBILE_CONFIRM) "Approve the sign-in in the Steam mobile app, or enter a code." else "Steam Guard needs a code.")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(guard, { guard = it.trim() }, Modifier.weight(1f), singleLine = true, label = { Text("Steam Guard code") })
-            Button(enabled = SteamCmdProtocol.validGuardCode(guard), onClick = { controller.steamCmd.submitGuardCode(guard); guard = "" }) { Text("Submit") }
-        }
-    }
-    if (cmd.status == SteamCmdStatus.LOGGED_IN || cmd.status == SteamCmdStatus.BUSY) Text("Signed in as ${cmd.user}", color = MaterialTheme.colorScheme.primary)
-    if (cmd.status == SteamCmdStatus.LOGIN_FAILED) Text("Sign-in did not succeed; see the console below.", color = MaterialTheme.colorScheme.error)
+    Button(onClick = { onNotice(null); controller.launchSteamClient { onNotice(it) }; onShowDisplay() }) { Text("Sign in with QR (Steam client)") }
 
-    SelectionContainer { Mono(cmd.console.takeLast(25).joinToString("\n")) }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(raw, { raw = it }, Modifier.weight(1f), singleLine = true, label = { Text("SteamCMD command") })
-        OutlinedButton(enabled = controller.steamCmd.isRunning && raw.isNotBlank(), onClick = { controller.steamCmd.raw(raw); raw = "" }) { Text("Send") }
+    TextButton(onClick = { showConsole = !showConsole }) { Text(if (showConsole) "Hide details" else "Details") }
+    if (showConsole) {
+        SelectionContainer { Mono(cmd.console.takeLast(25).joinToString("\n")) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(raw, { raw = it }, Modifier.weight(1f), singleLine = true, label = { Text("SteamCMD command") })
+            OutlinedButton(enabled = controller.steamCmd.isRunning && raw.isNotBlank(), onClick = { controller.steamCmd.raw(raw); raw = "" }) { Text("Send") }
+        }
     }
 
     Text("Games", style = MaterialTheme.typography.titleSmall)
