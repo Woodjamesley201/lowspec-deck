@@ -57,11 +57,18 @@ class MainActivity : ComponentActivity() {
                     Column(Modifier.fillMaxSize().statusBarsPadding()) {
                         Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("Runtime") })
-                            FilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("Hardware") })
+                            FilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("Steam") })
+                            FilterChip(selected = tab == 2, onClick = { tab = 2 }, label = { Text("Hardware") })
                         }
-                        if (tab == 0) {
-                            Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { RuntimeScreen(runtime) }
-                        } else ProfileScreen()
+                        when (tab) {
+                            0 -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { RuntimeScreen(runtime) }
+                            1 -> {
+                                val stack = (application as dev.lowspecdeck.LowSpecApp).stack
+                                LaunchedEffect(tab) { stack.refresh() }
+                                Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { SteamScreen(stack) }
+                            }
+                            else -> ProfileScreen()
+                        }
                     }
                 }
             }

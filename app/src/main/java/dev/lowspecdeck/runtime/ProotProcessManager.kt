@@ -10,6 +10,9 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.IOException
@@ -41,18 +44,43 @@ class ProotSession internal constructor(
     private val onFinished: (String) -> Unit,
 ) {
     private val lines = MutableSharedFlow<String>(replay = 500, extraBufferCapacity = 256, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    /** Complete output lines (stdout and stderr merged). */
     val output: SharedFlow<String> = lines.asSharedFlow()
+
+    private val rawChunks = MutableSharedFlow<String>(replay = 0, extraBufferCapacity = 512, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    /** Raw text as it arrives, including prompts that never end in a newline (needed for interactive tools). */
+    val chunks: SharedFlow<String> = rawChunks.asSharedFlow()
+
+    private val stdinLock = Any()
+
+    /** Writes one line to the process's stdin. Returns false if the process is gone. Never logged. */
+    fun writeLine(text: String): Boolean = synchronized(stdinLock) {
+        try {
+            process.outputStream.write((text + "\n").toByteArray(Charsets.UTF_8))
+            process.outputStream.flush()
+            true
+        } catch (_: IOException) { false }
+    }
 
     private val reader: Job = scope.launch(Dispatchers.IO) {
         var logged = 0L
         val log = logFile?.let { runCatching { it.bufferedWriter() }.getOrNull() }
+        val splitter = LineSplitter()
+        fun emitLine(line: String) {
+            lines.tryEmit(line)
+            if (log != null && logged < MAX_LOG_BYTES) { log.appendLine(line); logged += line.length + 1 }
+        }
         try {
-            process.inputStream.bufferedReader().useLines { seq ->
-                for (line in seq) {
-                    lines.tryEmit(line)
-                    if (log != null && logged < MAX_LOG_BYTES) { log.appendLine(line); logged += line.length + 1 }
-                }
+            val input = process.inputStream.reader(Charsets.UTF_8)
+            val buf = CharArray(4096)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                val text = String(buf, 0, n)
+                rawChunks.tryEmit(text)
+                splitter.feed(text).forEach(::emitLine)
             }
+            splitter.flush()?.let(::emitLine)
         } catch (_: IOException) {
             // Stream closed because the process was killed.
         } finally {
@@ -112,5 +140,31 @@ class ProotProcessManager(
     /** Stops every session; call from lifecycle teardown. */
     suspend fun stopAll(graceMs: Long = 3_000) {
         for (s in sessions) runCatching { s.stop(graceMs) }
+    }
+}
+
+data class GuestRunResult(val exitCode: Int, val tail: List<String>) { val ok: Boolean get() = exitCode == 0 }
+
+/**
+ * Runs a command to completion, forwarding each output line to [onLine]. The session is stopped if the
+ * caller is cancelled or [timeoutMs] elapses (exit code -1 then).
+ */
+suspend fun ProotProcessManager.runToCompletion(
+    command: ProotCommand,
+    label: String,
+    timeoutMs: Long = 10 * 60_000L,
+    onLine: (String) -> Unit = {},
+): GuestRunResult = coroutineScope {
+    val session = start(command, label)
+    val collector = launch { session.output.collect { onLine(it) } }
+    try {
+        val code = withTimeoutOrNull(timeoutMs) { session.awaitExit() } ?: session.stop().let { -1 }
+        kotlinx.coroutines.delay(50) // let the collector drain the last lines
+        GuestRunResult(code, session.output.replayCache.takeLast(60))
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        withContext(NonCancellable) { session.stop() }
+        throw e
+    } finally {
+        collector.cancel()
     }
 }

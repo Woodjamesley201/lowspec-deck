@@ -21,6 +21,11 @@ sealed interface InstallResult {
     data class AlreadyInstalled(val marker: InstallMarker) : InstallResult
 }
 
+/** Extraction that has to suspend (it runs a guest process). */
+fun interface SuspendArchiveExtractor {
+    suspend fun extract(archive: File, destination: File, stripComponents: Int, onProgress: (Long) -> Unit)
+}
+
 class InsufficientStorageException(val neededBytes: Long, val availableBytes: Long) :
     IOException("Need about ${neededBytes / (1024 * 1024)} MiB free but only ${availableBytes / (1024 * 1024)} MiB is available")
 class InstallVerificationException(message: String) : IOException(message)
@@ -39,6 +44,8 @@ class AssetInstaller(
     private val clock: () -> Long = System::currentTimeMillis,
     /** Free-space source; overridable for tests. */
     private val usableSpace: () -> Long = { dirs.root.usableSpace },
+    /** Needed only for [ArchiveKind.TAR_XZ] assets. */
+    private val guestXz: SuspendArchiveExtractor? = null,
 ) {
     fun installedMarker(spec: AssetSpec): InstallMarker? = InstallMarker.read(dirs.installDir(spec.id))
 
@@ -65,15 +72,25 @@ class AssetInstaller(
             }
 
             val ctx = currentCoroutineContext()
-            val extractedOk = withContext(Dispatchers.IO) {
-                staging.deleteRecursively()
-                report(InstallStage.EXTRACTING, 0, spec.archiveBytes)
-                extractor.extract(archive, staging, spec.stripComponents,
-                    onBytesRead = { report(InstallStage.EXTRACTING, it, spec.archiveBytes) },
-                    isCancelled = { !ctx.isActive })
-                true
+            staging.deleteRecursively()
+            report(InstallStage.EXTRACTING, 0, spec.archiveBytes)
+            when (spec.archiveKind) {
+                ArchiveKind.TAR_GZ -> withContext(Dispatchers.IO) {
+                    extractor.extract(archive, staging, spec.stripComponents,
+                        onBytesRead = { report(InstallStage.EXTRACTING, it, spec.archiveBytes) },
+                        isCancelled = { !ctx.isActive })
+                }
+                ArchiveKind.ZIP -> withContext(Dispatchers.IO) { ZipExtractor().extract(archive, staging) { !ctx.isActive } }
+                ArchiveKind.SINGLE_FILE -> withContext(Dispatchers.IO) {
+                    staging.mkdirs()
+                    archive.copyTo(File(staging, spec.fileName!!), overwrite = true)
+                }
+                ArchiveKind.TAR_XZ -> {
+                    val x = guestXz ?: throw InstallVerificationException("No guest extractor configured for ${spec.id}")
+                    staging.mkdirs()
+                    x.extract(archive, staging, spec.stripComponents) { report(InstallStage.EXTRACTING, it, spec.archiveBytes) }
+                }
             }
-            check(extractedOk)
 
             report(InstallStage.VERIFYING)
             withContext(Dispatchers.IO) { validate(spec, staging) }

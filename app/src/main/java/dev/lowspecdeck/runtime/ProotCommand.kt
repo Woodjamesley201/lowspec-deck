@@ -5,7 +5,16 @@ import java.io.File
 /** A fully resolved process launch: host argv plus the host environment (the guest environment is inside argv). */
 data class ProotCommand(val argv: List<String>, val hostEnv: Map<String, String>, val workDir: File?)
 
+/** Extra `-b host:guest` mount. Paths containing ':' are rejected because PRoot uses it as the separator. */
+data class Bind(val host: File, val guest: String) {
+    init {
+        require(!host.path.contains(':') && !guest.contains(':')) { "Bind paths must not contain ':'" }
+        require(guest.startsWith("/")) { "Guest path must be absolute: $guest" }
+    }
+}
+
 data class ProotOptions(
+    val extraBinds: List<Bind> = emptyList(),
     /** Fake root (uid 0) inside the guest. Needed by apt/dpkg; harmless for games. */
     val fakeRoot: Boolean = true,
     /** Sets PROOT_NO_SECCOMP=1. Only for devices where PRoot's seccomp acceleration crashes; slower. */
@@ -42,6 +51,7 @@ class ProotCommandBuilder(private val dirs: RuntimeDirs) {
         argv += listOf("-r", rootfs.path)
         for (b in listOf("/dev", "/proc", "/sys")) argv += listOf("-b", b)
         argv += listOf("-b", "${dirs.userData.path}:$GUEST_USER_DATA")
+        for (b in options.extraBinds) argv += listOf("-b", "${b.host.path}:${b.guest}")
         argv += listOf("-w", options.guestCwd)
 
         argv += "/usr/bin/env"

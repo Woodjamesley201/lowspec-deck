@@ -72,3 +72,20 @@ Limitations:
 - Hardlinks in archives fall back to copies. Android 12+ may kill child processes.
 - The PRoot self-test needs a real device, and some devices may need seccomp acceleration disabled. Nothing is tested on hardware yet.
 - Box64, FEX, Wine, graphics drivers and Steam are not pinned or installed. Steam login and game play are not implemented.
+
+## Steam vertical slice (v0.3.0, experimental, untested on hardware)
+
+What the code does:
+- Installs Box64 (own CI build), x86 libs, Ubuntu packages via apt inside PRoot, Wine 11.23 WoW64 (Kron4ek build) and SteamCMD for Windows, each downloaded with SHA-256 verification before use.
+- Sign in through SteamCMD running under Wine. The password is sent once over stdin and never stored or logged. Steam Guard and two-factor codes can be entered in the app. Prompt detection is heuristic; a raw console and free-text command box are always available.
+- Install a game by App ID, then launch it with Wine on an Xvfb display shown in the app with touch and keyboard input through xdotool.
+- Optional full Steam client: runs the official SteamSetup.exe under Wine with user-editable CEF flags (community-reported, not guaranteed).
+
+Limitations:
+- Nothing here has been run on a physical device. apt inside PRoot, Box64 plus Wine start-up and SteamCMD prompt handling are unverified.
+- Rendering is software only (Xvfb/llvmpipe). No Vortek, Turnip, DXVK or Zink. Expect slow graphics.
+- Games needing the Steam client for DRM or online services may not start through direct launch. Reading manifests gives no access to DRM, cloud or encrypted content.
+- Needs roughly 2 GB free storage plus game size. The Steam client is heavy on 4 to 6 GB devices.
+- No foreground service; Android 12+ may kill background processes. targetSdk is 28 so exec from app storage works; not Play-publishable.
+- Controller forwarding, Compose console library with Room, and HUD are not done.
+- 140 unit tests pass on the JVM.

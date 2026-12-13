@@ -48,10 +48,13 @@ class RuntimeController(context: Context) {
         .followSslRedirects(false) // never follow an https -> http downgrade
         .build()
     private val fileOps = AndroidFileOps()
-    private val installer = AssetInstaller(dirs, ResumableDownloader(client), TarGzExtractor(fileOps), fileOps)
-    private val bootstrapper = RootfsBootstrapper(dirs, installer, ::preflight)
     val processes = ProotProcessManager(scope, dirs.logs)
-    private val commands = ProotCommandBuilder(dirs)
+    val commands = ProotCommandBuilder(dirs)
+    /** Set by the stack layer once it exists; lets the installer run guest-side extraction for .tar.xz assets. */
+    @Volatile var guestXz: SuspendArchiveExtractor? = null
+    val installer = AssetInstaller(dirs, ResumableDownloader(client), TarGzExtractor(fileOps), fileOps,
+        guestXz = SuspendArchiveExtractor { a, d, strip, progress -> (guestXz ?: error("guest extractor not configured")).extract(a, d, strip, progress) })
+    private val bootstrapper = RootfsBootstrapper(dirs, installer, ::preflight)
 
     private val _state = MutableStateFlow(RuntimeUiState())
     val state: StateFlow<RuntimeUiState> = _state.asStateFlow()
@@ -64,6 +67,8 @@ class RuntimeController(context: Context) {
             refresh()
         }
     }
+
+    fun hardwareProfile() = HardwareProfiler(AndroidHardwareSource(appContext)).profile()
 
     private fun preflight(): List<String> {
         val profile = HardwareProfiler(AndroidHardwareSource(appContext)).profile()
@@ -104,6 +109,8 @@ class RuntimeController(context: Context) {
     }
 
     fun cancelInstall() { installJob?.cancel() }
+
+    fun prootOptions() = ProotOptions(disableSeccompAcceleration = _state.value.disableSeccompAcceleration)
 
     fun setDisableSeccomp(value: Boolean) = _state.update { it.copy(disableSeccompAcceleration = value) }
 

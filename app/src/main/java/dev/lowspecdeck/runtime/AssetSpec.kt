@@ -1,6 +1,14 @@
 package dev.lowspecdeck.runtime
 
-enum class ArchiveKind { TAR_GZ }
+enum class ArchiveKind(val extension: String) {
+    /** Extracted in-process by [TarGzExtractor]. */
+    TAR_GZ(".tar.gz"),
+    /** Extracted by the guest's own `tar` (needs xz-utils installed in the rootfs); in-process XZ would need a 64 MB+ JVM buffer. */
+    TAR_XZ(".tar.xz"),
+    ZIP(".zip"),
+    /** One file, kept as-is under [AssetSpec.fileName]. */
+    SINGLE_FILE(""),
+}
 
 /**
  * One downloadable runtime component. Everything that decides whether bytes are trusted lives here:
@@ -15,6 +23,8 @@ data class AssetSpec(
     /** Upper-bound estimate of disk space after extraction, used for the pre-download storage check. */
     val extractedBytesEstimate: Long,
     val archiveKind: ArchiveKind = ArchiveKind.TAR_GZ,
+    /** Target file name for [ArchiveKind.SINGLE_FILE]. */
+    val fileName: String? = null,
     val stripComponents: Int = 0,
     /** Paths (relative to the install dir) that must exist after extraction. */
     val requiredPaths: List<String>,
@@ -24,9 +34,11 @@ data class AssetSpec(
     init {
         require(id.matches(Regex("[a-z0-9][a-z0-9_-]*"))) { "Invalid asset id '$id'" }
         require(Sha256.isValidHex(sha256)) { "Invalid sha256 for $id" }
+        require(archiveKind != ArchiveKind.SINGLE_FILE || (fileName != null && !fileName.contains('/'))) { "SINGLE_FILE needs a plain fileName" }
     }
 
-    val archiveFileName: String get() = "$id-$version.tar.gz".replace('/', '_')
+    val archiveFileName: String
+        get() = (if (archiveKind == ArchiveKind.SINGLE_FILE) "$id-$version-$fileName" else "$id-$version${archiveKind.extension}").replace('/', '_')
 }
 
 object DefaultAssets {
@@ -65,3 +77,77 @@ object DefaultAssets {
 
     val ALL = listOf(PROOT, ROOTFS)
 }
+
+/**
+ * Components for running Windows programs, installed after the base runtime. Experimental: none of this has
+ * been run on a physical device by the author.
+ */
+object StackAssets {
+    /**
+     * Box64 built by this repository's `build-box64.yml` workflow from the upstream tag, on an Ubuntu 24.04
+     * arm64 runner so it matches the rootfs glibc. Upstream publishes no arm64 binary release assets.
+     */
+    val BOX64 = AssetSpec(
+        id = "box64",
+        version = "0.4.4-lsd1",
+        url = "https://github.com/Woodjamesley201/lowspec-deck/releases/download/assets-box64-v0.4.4/box64-v0.4.4-ubuntu24.04-arm64.tar.gz",
+        sha256 = "00a255310ceeddd62c35bb66fb13bb637a2092704df28ef16d0d757c523769d2",
+        archiveBytes = 10_359_734,
+        extractedBytesEstimate = 24L * 1024 * 1024,
+        requiredPaths = listOf("usr/local/bin/box64"),
+        executablePaths = listOf("usr/local/bin/box64"),
+    )
+
+    /** x86-64 helper libraries published by the Box64 project (release v0.4.4); SHA-256 matches the upstream .sha256 asset digest. */
+    val X86_LIBS = AssetSpec(
+        id = "x86libs",
+        version = "box64-bundle-v0.4.4",
+        url = "https://github.com/ptitSeb/box64/releases/download/v0.4.4/box64-bundle-x86-libs-v0.4.4.tar.gz",
+        sha256 = "1d4a8787a8a92267c1be673ec194c69e3bb33d14c800575d94131084142fcff0",
+        archiveBytes = 34_368_070,
+        extractedBytesEstimate = 160L * 1024 * 1024,
+        requiredPaths = listOf("usr/lib/box64-x86_64-linux-gnu"),
+    )
+
+    /** Wine 11.23 WoW64 build (64-bit host binaries, runs 32-bit Windows programs without a 32-bit Linux userspace), by Kron4ek. */
+    val WINE = AssetSpec(
+        id = "wine",
+        version = "11.23-amd64-wow64",
+        url = "https://github.com/Kron4ek/Wine-Builds/releases/download/11.23/wine-11.23-amd64-wow64.tar.xz",
+        sha256 = "9f5cda8a0f5f8ca0e08337fd133952ae49f0eddf9f63a6879ccec47cdfcc294d",
+        archiveBytes = 98_499_932,
+        extractedBytesEstimate = 700L * 1024 * 1024,
+        archiveKind = ArchiveKind.TAR_XZ,
+        stripComponents = 1,
+        requiredPaths = listOf("bin/wine", "bin/wineserver", "lib/wine/x86_64-unix/ntdll.so"),
+    )
+
+    /** Windows steamcmd.zip from Valve's CDN (unchanged since 2013; steamcmd.exe updates itself on first run). */
+    val STEAMCMD = AssetSpec(
+        id = "steamcmd",
+        version = "windows-2013-12",
+        url = "https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip",
+        sha256 = "7669b170dee42db8ee2273775ed7dfb2d173bdba1b849f70d2c7b379290bce13",
+        archiveBytes = 774_825,
+        extractedBytesEstimate = 4L * 1024 * 1024,
+        archiveKind = ArchiveKind.ZIP,
+        requiredPaths = listOf("steamcmd.exe"),
+    )
+
+    /** Official Windows Steam installer from Valve's CDN as observed 2026-12-13. Valve may replace it; a hash mismatch then fails the install safely. */
+    val STEAM_SETUP = AssetSpec(
+        id = "steamsetup",
+        version = "2024-05-20",
+        url = "https://cdn.cloudflare.steamstatic.com/client/installer/SteamSetup.exe",
+        sha256 = "7d3654531c32d941b8cae81c4137fc542172bfa9635f169cb392f245a0a12bcb",
+        archiveBytes = 2_380_800,
+        extractedBytesEstimate = 3L * 1024 * 1024,
+        archiveKind = ArchiveKind.SINGLE_FILE,
+        fileName = "SteamSetup.exe",
+        requiredPaths = listOf("SteamSetup.exe"),
+    )
+
+    /** Order matters: Wine's extraction needs xz-utils from the guest package step. */
+    val ALL = listOf(BOX64, X86_LIBS, WINE, STEAMCMD, STEAM_SETUP)
+}
+
