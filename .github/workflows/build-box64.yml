@@ -1,0 +1,48 @@
+name: Build Box64 (arm64, glibc)
+
+# Builds upstream Box64 from a pinned tag on an Ubuntu 24.04 arm64 runner so the binary links against
+# the same glibc as the Ubuntu Base 24.04 rootfs the app installs. Produces a tarball + SHA-256 that
+# the app pins in DefaultAssets.kt. Experimental: Box64 is an emulator, not a guarantee of compatibility.
+on:
+  workflow_dispatch:
+    inputs:
+      box64_tag:
+        description: Upstream ptitSeb/box64 tag
+        default: v0.4.4
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Install build deps
+        run: sudo apt-get update && sudo apt-get install -y cmake python3 build-essential git
+      - name: Fetch pinned Box64 source
+        run: |
+          git clone --depth 1 --branch "${{ inputs.box64_tag }}" https://github.com/ptitSeb/box64 src
+          git -C src rev-parse HEAD | tee src-commit.txt
+      - name: Build
+        run: |
+          cmake -S src -B build -D ARM_DYNAREC=ON -D BAD_SIGNAL=ON -D CMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build build -j"$(nproc)"
+      - name: Stage and package
+        run: |
+          DESTDIR="$PWD/stage" cmake --install build
+          find stage -type f | sort
+          strip --strip-unneeded stage/usr/local/bin/box64 || true
+          ldd stage/usr/local/bin/box64 || true
+          TAG="${{ inputs.box64_tag }}"
+          OUT="box64-${TAG}-ubuntu24.04-arm64.tar.gz"
+          tar --owner=0 --group=0 --sort=name -C stage -czf "$OUT" .
+          sha256sum "$OUT" | tee "$OUT.sha256"
+          echo "OUT=$OUT" >> "$GITHUB_ENV"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "assets-box64-${TAG}" "$OUT" "$OUT.sha256" --repo "$GITHUB_REPOSITORY" --prerelease \
+            --title "Box64 ${TAG} arm64 glibc build" \
+            --notes "Built from ptitSeb/box64 $(cat src-commit.txt) with ARM_DYNAREC=ON BAD_SIGNAL=ON on ubuntu-24.04-arm. SHA-256: $(cut -d' ' -f1 $OUT.sha256)"
