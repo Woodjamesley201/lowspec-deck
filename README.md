@@ -18,7 +18,7 @@ Open-source Android app that aims to run compatible Windows games on 4-6 GB ARM6
 Requires JDK 17 and the Android SDK (platform 34, build-tools 34.0.0). Android Studio works out of the box.
 
 ```bash
-./gradlew testDebugUnitTest      # 66 JVM unit tests, no device needed
+./gradlew testDebugUnitTest      # 116 JVM unit tests, no device needed
 ./gradlew assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
@@ -58,3 +58,17 @@ Detection (`hardware/`) and generation (`config/`) are separate. The generator i
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE).
+
+## Phase 2 status: Linux runtime and bootstrapper
+
+Implemented in `runtime/`: resumable HTTPS downloader (Range/If-Range, retry with backoff, SHA-256, atomic rename), safe tar.gz extractor (zip-slip, symlink and hardlink handling), ELF AArch64 check, atomic asset installer with failed-install recovery, rootfs bootstrapper (Ubuntu Base 24.04.5 arm64), PRoot command builder and process manager, runtime self-test, and a Runtime screen.
+
+Pinned assets: PRoot build from green-green-avk/build-proot-android at commit 01f83b8, Ubuntu Base 24.04.5 arm64. Both are SHA-256 verified before use.
+
+Limitations:
+- targetSdk is 28 on purpose, because Android 10+ blocks executing binaries from app data for newer targets. The app is not Play-publishable.
+- No foreground service. If Android kills the process, a download resumes from its .part file.
+- Downloads are sequential, not parallel chunks.
+- Hardlinks in archives fall back to copies. Android 12+ may kill child processes.
+- The PRoot self-test needs a real device, and some devices may need seccomp acceleration disabled. Nothing is tested on hardware yet.
+- Box64, FEX, Wine, graphics drivers and Steam are not pinned or installed. Steam login and game play are not implemented.

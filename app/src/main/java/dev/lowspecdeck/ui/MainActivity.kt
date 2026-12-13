@@ -51,15 +51,26 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                Surface(Modifier.fillMaxSize()) { ProfileScreen() }
+                Surface(Modifier.fillMaxSize()) {
+                    val runtime = (application as dev.lowspecdeck.LowSpecApp).runtime
+                    var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
+                    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("Runtime") })
+                            FilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("Hardware") })
+                        }
+                        if (tab == 0) {
+                            Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { RuntimeScreen(runtime) }
+                        } else ProfileScreen()
+                    }
+                }
             }
         }
     }
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        // Phase 1 holds no caches to release. Phase 2+ hooks resource release here.
-        Log.i(TAG, "onTrimMemory level=$level")
+        Log.i(TAG, "onTrimMemory level=$level") // Application.onTrimMemory forwards to the runtime controller
     }
 }
 
@@ -89,10 +100,10 @@ private fun ProfileScreen() {
     }
 
     Column(
-        Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("LowSpec Deck - Phase 1", style = MaterialTheme.typography.headlineSmall)
+        Text("Hardware (Phase 1)", style = MaterialTheme.typography.headlineSmall)
         Text("Hardware detection and configuration preview. Generated for assumed upstream versions " +
             "(Box64 ${BackendVersions.VERIFIED_AGAINST.box64}, FEX ${BackendVersions.VERIFIED_AGAINST.fexEmu}, " +
             "DXVK ${BackendVersions.VERIFIED_AGAINST.dxvk}); nothing is installed yet.",

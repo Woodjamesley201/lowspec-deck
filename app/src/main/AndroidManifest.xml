@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- No permissions are required in Phase 1. INTERNET is added in Phase 2 (asset downloads). -->
+    <!-- Needed for runtime asset downloads (HTTPS only; cleartext is disabled below). -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- Informational only: lets the Play-style feature filter see what we use, without excluding devices. -->
     <uses-feature android:name="android.hardware.vulkan.version" android:required="false" />
@@ -9,6 +10,7 @@
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
 
     <application
+        android:name=".LowSpecApp"
         android:allowBackup="false"
         android:label="@string/app_name"
         android:supportsRtl="true"
