@@ -210,12 +210,13 @@ class StackController(private val runtime: RuntimeController) {
 
     /** Starts the display if needed, then the game's Windows executable under Wine. */
     fun launchGame(game: InstalledGame, onError: (String) -> Unit) {
+        val fail = { m: String -> addLog("Error: $m"); onError(m) }
         scope.launch {
             try {
-                val target = library.loadLaunch(game) ?: return@launch onError("Pick the game's executable first.")
+                val target = library.loadLaunch(game) ?: return@launch fail("Pick the game's executable first.")
                 if (!display.isRunning) display.start()
                 val exeFile = File(game.dir, target.executable)
-                if (!exeFile.isFile) return@launch onError("Executable not found: ${target.executable}")
+                if (!exeFile.isFile) return@launch fail("Executable not found: ${target.executable}")
                 val cwdRel = target.workingDir ?: exeFile.parentFile!!.relativeTo(game.dir).path
                 val cwd = "${stack.gamesGuest}/${game.appId}" + if (cwdRel.isNotEmpty()) "/${cwdRel.replace('\\', '/')}" else ""
                 val env = wineEnvironment() + stack.locationEnv() + mapOf(
@@ -224,9 +225,9 @@ class StackController(private val runtime: RuntimeController) {
                 )
                 val exeName = exeFile.name
                 val cmd = stack.build(stack.wineArgv(listOf(exeName) + target.arguments), env, runtime.prootOptions(), cwd)
-                gameSessions += runtime.processes.start(cmd, "game-${game.appId}")
+                gameSessions += track(runtime.processes.start(cmd, "game-${game.appId}"), "game ${game.appId}")
                 refresh()
-            } catch (e: Exception) { Log.e(TAG, "Launch failed", e); onError(e.message ?: e.javaClass.simpleName) }
+            } catch (e: Exception) { Log.e(TAG, "Launch failed", e); fail(e.message ?: e.javaClass.simpleName) }
         }
     }
 
@@ -237,7 +238,20 @@ class StackController(private val runtime: RuntimeController) {
     fun setSteamClientArgs(v: String) = _state.update { it.copy(steamClientArgs = v) }
 
     /** Installs (first time) and starts the official Windows Steam client on the display. Heavy: see README. */
+    private val _log = MutableStateFlow<List<String>>(emptyList())
+    /** Recent output and errors from launched processes, shown on the display screen so a black screen can be explained. */
+    val log: StateFlow<List<String>> = _log.asStateFlow()
+    private fun addLog(line: String) = _log.update { (it + line).takeLast(60) }
+
+    private fun track(s: ProotSession, label: String): ProotSession {
+        scope.launch { s.output.collect { addLog("[$label] $it") } }
+        scope.launch { s.awaitExit(); addLog("[$label] process exited") }
+        return s
+    }
+
     fun launchSteamClient(onError: (String) -> Unit) {
+        val fail = { m: String -> addLog("Error: $m"); onError(m) }
+        addLog("Starting Steam client (install first if needed; this can take many minutes on a phone)")
         scope.launch {
             try {
                 if (!display.isRunning) display.start()
@@ -249,18 +263,18 @@ class StackController(private val runtime: RuntimeController) {
                         stack.build(stack.wineArgv(listOf("/opt/installers/SteamSetup.exe", "/S")), env, runtime.prootOptions()),
                         "steamsetup", timeoutMs = 15 * 60_000L,
                     )
-                    if (!steamExe().isFile) return@launch onError("Steam installer did not produce steam.exe (exit ${r.exitCode}): ${r.tail.takeLast(3).joinToString(" | ")}")
+                    if (!steamExe().isFile) return@launch fail("Steam installer did not produce steam.exe (exit ${r.exitCode}): ${r.tail.takeLast(3).joinToString(" | ")}")
                 }
                 _state.update { it.copy(activity = "Starting the Steam client...") }
                 val args = SteamLibrary.splitArgs(_state.value.steamClientArgs)
                 val cmd = stack.build(stack.wineArgv(listOf("C:\\Program Files (x86)\\Steam\\steam.exe") + args), env, runtime.prootOptions())
-                gameSessions += runtime.processes.start(cmd, "steam-client")
+                gameSessions += track(runtime.processes.start(cmd, "steam-client"), "steam")
                 _state.update { it.copy(activity = null) }
                 refresh()
             } catch (e: Exception) {
                 Log.e(TAG, "Steam client failed", e)
                 _state.update { it.copy(activity = null) }
-                onError(e.message ?: e.javaClass.simpleName)
+                fail(e.message ?: e.javaClass.simpleName)
             }
         }
     }

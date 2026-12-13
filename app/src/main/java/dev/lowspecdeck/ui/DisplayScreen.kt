@@ -18,9 +18,14 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +59,9 @@ fun DisplayScreen(controller: StackController, onClose: () -> Unit) {
     var status by remember { mutableStateOf("Waiting for the display...") }
     var typed by remember { mutableStateOf("") }
     var srcSize by remember { mutableStateOf(IntSize(1, 1)) }
+    val stackState by controller.state.collectAsState()
+    val log by controller.log.collectAsState()
+    var showLog by remember { mutableStateOf(true) }
 
     LaunchedEffect(Unit) {
         val fb = XwdFramebuffer(controller.displayServer().framebufferFile)
@@ -114,7 +122,10 @@ fun DisplayScreen(controller: StackController, onClose: () -> Unit) {
                 drawImage(bmp.asImageBitmap(), dstOffset = IntOffset(((size.width - w) / 2).toInt(), ((size.height - h) / 2).toInt()), dstSize = IntSize(w, h))
             }
         }
-        Text(status, color = Color.LightGray, modifier = Modifier.padding(horizontal = 8.dp))
+        stackState.activity?.let { Text(it, color = Color.White, modifier = Modifier.padding(horizontal = 8.dp)) }
+        Text("$status. A black screen means nothing has drawn yet: the program may still be installing or starting, or it may have failed. See the log.", color = Color.LightGray, modifier = Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.bodySmall)
+        if (showLog && log.isNotEmpty()) Text(log.takeLast(8).joinToString("\n"), color = Color.LightGray, fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 13.sp, modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp))
+        TextButton(onClick = { showLog = !showLog }) { Text(if (showLog) "Hide log" else "Show log") }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for ((label, key) in listOf("Esc" to "Escape", "Enter" to "Return", "Tab" to "Tab", "Bksp" to "BackSpace", "Up" to "Up", "Down" to "Down", "Left" to "Left", "Right" to "Right", "Space" to "space")) {
                 OutlinedButton(onClick = { controller.send(XdotoolCommands.key(key)) }) { Text(label) }
